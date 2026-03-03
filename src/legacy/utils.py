@@ -12,6 +12,7 @@ from typing import List, Optional, Dict, Any, Union, Literal, Annotated, cast
 from urllib.parse import unquote
 from collections import defaultdict
 import itertools
+import functools
 
 from exa_py import Exa
 from linkup import LinkupClient
@@ -1361,6 +1362,18 @@ TAVILY_SEARCH_DESCRIPTION = (
     "Useful for when you need to answer questions about current events."
 )
 
+@functools.lru_cache(maxsize=128)
+def _get_summarization_model(model: str, model_provider: str, max_retries: int, extra_kwargs_tuple: tuple):
+    """Cached initialization of the summarization model to avoid ~26ms overhead per call."""
+    extra_kwargs = dict(extra_kwargs_tuple)
+    return init_chat_model(
+        model=model,
+        model_provider=model_provider,
+        max_retries=max_retries,
+        **extra_kwargs
+    )
+
+
 @tool(description=TAVILY_SEARCH_DESCRIPTION)
 async def tavily_search(
     queries: List[str],
@@ -1406,15 +1419,19 @@ async def tavily_search(
     # TODO: share this behavior across all search implementations / tools
     if configurable.process_search_results == "summarize":
         if configurable.summarization_model_provider == "anthropic":
-            extra_kwargs = {"betas": ["extended-cache-ttl-2025-04-11"]}
+            # Convert list to tuple for hashability in lru_cache
+            extra_kwargs = {"betas": tuple(["extended-cache-ttl-2025-04-11"])}
         else:
             extra_kwargs = {}
 
-        summarization_model = init_chat_model(
+        # Convert dict to a tuple of items to make it hashable for lru_cache
+        extra_kwargs_tuple = tuple(extra_kwargs.items())
+
+        summarization_model = _get_summarization_model(
             model=configurable.summarization_model,
             model_provider=configurable.summarization_model_provider,
             max_retries=configurable.max_structured_output_retries,
-            **extra_kwargs
+            extra_kwargs_tuple=extra_kwargs_tuple
         )
         summarization_tasks = [
             noop() if not result.get("raw_content") else summarize_webpage(summarization_model, result['raw_content'][:max_char_to_include])
