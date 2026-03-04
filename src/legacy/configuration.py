@@ -1,7 +1,7 @@
 import os
-from enum import Enum
 from dataclasses import dataclass, fields
-from typing import Any, Optional, Dict, Literal
+from enum import Enum
+from typing import Any, Dict, Literal
 
 from langchain_core.runnables import RunnableConfig
 
@@ -34,7 +34,7 @@ class Configuration:
     # Common configuration
     report_structure: str = DEFAULT_REPORT_STRUCTURE
     search_api: SearchAPI = SearchAPI.TAVILY
-    search_api_config: Optional[Dict[str, Any]] = None
+    search_api_config: Dict[str, Any] | None = None
     process_search_results: Literal["summarize", "split_and_rerank"] | None = None
     summarization_model_provider: str = "openai"
     summarization_model: str = "gpt-4.1"
@@ -46,14 +46,14 @@ class Configuration:
     max_search_depth: int = 2 # Maximum number of reflection + search iterations
     planner_provider: str = "anthropic"
     planner_model: str = "claude-3-7-sonnet-latest"
-    planner_model_kwargs: Optional[Dict[str, Any]] = None
+    planner_model_kwargs: Dict[str, Any] | None = None
     writer_provider: str = "openai"
     writer_model: str = "gpt-4.1"
-    writer_model_kwargs: Optional[Dict[str, Any]] = None
+    writer_model_kwargs: Dict[str, Any] | None = None
 
     @classmethod
     def from_runnable_config(
-        cls, config: Optional[RunnableConfig] = None
+        cls, config: RunnableConfig | None = None
     ) -> "Configuration":
         """Create a Configuration instance from a RunnableConfig."""
         configurable = (
@@ -71,7 +71,7 @@ class MultiAgentConfiguration:
     """Configuration for the multi-agent implementation (multi_agent.py)."""
     # Common configuration
     search_api: SearchAPI = SearchAPI.TAVILY
-    search_api_config: Optional[Dict[str, Any]] = None
+    search_api_config: Dict[str, Any] | None = None
     process_search_results: Literal["summarize", "split_and_rerank"] | None = None
     summarization_model_provider: str = "openai"
     summarization_model: str = "gpt-4.1"
@@ -83,13 +83,13 @@ class MultiAgentConfiguration:
     researcher_model: str = "anthropic:claude-sonnet-4-20250514"
     ask_for_clarification: bool = False # Whether to ask for clarification from the user
     # MCP server configuration
-    mcp_server_config: Optional[Dict[str, Any]] = None
-    mcp_prompt: Optional[str] = None
-    mcp_tools_to_include: Optional[list[str]] = None
+    mcp_server_config: Dict[str, Any] | None = None
+    mcp_prompt: str | None = None
+    mcp_tools_to_include: list[str] | None = None
 
     @classmethod
     def from_runnable_config(
-        cls, config: Optional[RunnableConfig] = None
+        cls, config: RunnableConfig | None = None
     ) -> "MultiAgentConfiguration":
         """Create a MultiAgentConfiguration instance from a RunnableConfig."""
         configurable = (
