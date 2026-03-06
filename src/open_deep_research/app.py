@@ -26,7 +26,8 @@ async def main(message: cl.Message):
         config = {"configurable": {"thread_id": message.id}}
         inputs = {"messages": messages}
 
-        final_report_text = ""
+        # Optimization: using list appending and joining for O(N) string construction.
+        final_report_chunks = []
         streamed_text = False
         final_state = None
 
@@ -47,7 +48,7 @@ async def main(message: cl.Message):
                     content = data["chunk"].content
                     if content:
                         await msg.stream_token(content)
-                        final_report_text += content
+                        final_report_chunks.append(content)
                         streamed_text = True
 
                 # Provide feedback for other nodes
@@ -73,6 +74,7 @@ async def main(message: cl.Message):
                     step.input = "Synthesizing findings..."
                     await step.update()
 
+        final_report_text = "".join(final_report_chunks)
         # If we didn't stream the report (e.g., it was a clarification question),
         # retrieve the last message from the final state and send it.
         if not streamed_text and final_state and "messages" in final_state:
