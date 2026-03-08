@@ -1,50 +1,48 @@
-import os
 import asyncio
-import json
-import datetime
-import requests
-import random 
 import concurrent
+import datetime
+import itertools
+import json
+import os
+import random
+import time
+from collections import defaultdict
+from typing import Annotated, Any, Dict, List, Literal, Union, cast
+from urllib.parse import unquote
+
 import aiohttp
 import httpx
-import time
-from typing import List, Optional, Dict, Any, Union, Literal, Annotated, cast
-from urllib.parse import unquote
-from collections import defaultdict
-import itertools
-
-from exa_py import Exa
-from linkup import LinkupClient
-from tavily import AsyncTavilyClient
+import requests
 from azure.core.credentials import AzureKeyCredential
 from azure.search.documents.aio import SearchClient as AsyncAzureAISearchClient
-from duckduckgo_search import DDGS 
 from bs4 import BeautifulSoup
-from markdownify import markdownify
-from pydantic import BaseModel
+from duckduckgo_search import DDGS
+from exa_py import Exa
 from langchain.chat_models import init_chat_model
 from langchain.embeddings import init_embeddings
-from langchain_core.documents import Document
-from langchain_core.embeddings import Embeddings
 from langchain_anthropic import ChatAnthropic
-from langchain_core.language_models import BaseChatModel
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import InjectedToolArg
-from langchain_core.vectorstores import InMemoryVectorStore
 from langchain_community.retrievers import ArxivRetriever
 from langchain_community.utilities.pubmed import PubMedAPIWrapper
-from langchain_core.tools import tool
+from langchain_core.documents import Document
+from langchain_core.embeddings import Embeddings
+from langchain_core.language_models import BaseChatModel
+from langchain_core.runnables import RunnableConfig
+from langchain_core.tools import InjectedToolArg, tool
+from langchain_core.vectorstores import InMemoryVectorStore
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langsmith import traceable
+from linkup import LinkupClient
+from markdownify import markdownify
+from pydantic import BaseModel
+from tavily import AsyncTavilyClient
 
 from legacy.configuration import Configuration
-from legacy.state import Section
 from legacy.prompts import SUMMARIZATION_PROMPT
+from legacy.state import Section
 
 
 def get_config_value(value):
-    """
-    Helper function to handle string, dict, and enum cases of configuration values
+    """Helper function to handle string, dict, and enum cases of configuration values
     """
     if isinstance(value, str):
         return value
@@ -53,9 +51,8 @@ def get_config_value(value):
     else:
         return value.value
 
-def get_search_params(search_api: str, search_api_config: Optional[Dict[str, Any]]) -> Dict[str, Any]:
-    """
-    Filters the search_api_config dictionary to include only parameters accepted by the specified search API.
+def get_search_params(search_api: str, search_api_config: Dict[str, Any] | None) -> Dict[str, Any]:
+    """Filters the search_api_config dictionary to include only parameters accepted by the specified search API.
 
     Args:
         search_api (str): The search API identifier (e.g., "exa", "tavily").
@@ -91,8 +88,7 @@ def deduplicate_and_format_sources(
     include_raw_content=True,
     deduplication_strategy: Literal["keep_first", "keep_last"] = "keep_first"
 ):
-    """
-    Takes a list of search responses and formats them into a readable string.
+    """Takes a list of search responses and formats them into a readable string.
     Limits the raw_content to approximately max_tokens_per_source tokens.
  
     Args:
@@ -127,13 +123,15 @@ def deduplicate_and_format_sources(
         raise ValueError(f"Invalid deduplication strategy: {deduplication_strategy}")
 
     # Format output
-    formatted_text = "Content from sources:\n"
+    # Optimization: Use list-based string construction (''.join()) instead of string concatenation (+=)
+    # This prevents O(N^2) memory allocations when building large result strings.
+    formatted_text_list = ["Content from sources:\n"]
     for i, source in enumerate(unique_sources.values(), 1):
-        formatted_text += f"{'='*80}\n"  # Clear section separator
-        formatted_text += f"Source: {source['title']}\n"
-        formatted_text += f"{'-'*80}\n"  # Subsection separator
-        formatted_text += f"URL: {source['url']}\n===\n"
-        formatted_text += f"Most relevant content from source: {source['content']}\n===\n"
+        formatted_text_list.append(f"{'='*80}\n")  # Clear section separator
+        formatted_text_list.append(f"Source: {source['title']}\n")
+        formatted_text_list.append(f"{'-'*80}\n")  # Subsection separator
+        formatted_text_list.append(f"URL: {source['url']}\n===\n")
+        formatted_text_list.append(f"Most relevant content from source: {source['content']}\n===\n")
         if include_raw_content:
             # Using rough estimate of 4 characters per token
             char_limit = max_tokens_per_source * 4
@@ -144,16 +142,18 @@ def deduplicate_and_format_sources(
                 print(f"Warning: No raw_content found for source {source['url']}")
             if len(raw_content) > char_limit:
                 raw_content = raw_content[:char_limit] + "... [truncated]"
-            formatted_text += f"Full source content limited to {max_tokens_per_source} tokens: {raw_content}\n\n"
-        formatted_text += f"{'='*80}\n\n" # End section separator
+            formatted_text_list.append(f"Full source content limited to {max_tokens_per_source} tokens: {raw_content}\n\n")
+        formatted_text_list.append(f"{'='*80}\n\n") # End section separator
                 
-    return formatted_text.strip()
+    return "".join(formatted_text_list).strip()
 
 def format_sections(sections: list[Section]) -> str:
-    """ Format a list of sections into a string """
-    formatted_str = ""
+    """Format a list of sections into a string"""
+    # Optimization: Use list-based string construction (''.join()) instead of string concatenation (+=)
+    # This prevents O(N^2) memory allocations when building large result strings.
+    formatted_str_list = []
     for idx, section in enumerate(sections, 1):
-        formatted_str += f"""
+        formatted_str_list.append(f"""
 {'='*60}
 Section {idx}: {section.name}
 {'='*60}
@@ -165,13 +165,12 @@ Requires Research:
 Content:
 {section.content if section.content else '[Not yet written]'}
 
-"""
-    return formatted_str
+""")
+    return "".join(formatted_str_list)
 
 @traceable
 async def tavily_search_async(search_queries, max_results: int = 5, topic: Literal["general", "news", "finance"] = "general", include_raw_content: bool = True):
-    """
-    Performs concurrent web searches with the Tavily API
+    """Performs concurrent web searches with the Tavily API
 
     Args:
         search_queries (List[str]): List of search queries to process
@@ -216,8 +215,7 @@ async def tavily_search_async(search_queries, max_results: int = 5, topic: Liter
 
 @traceable
 async def azureaisearch_search_async(search_queries: list[str], max_results: int = 5, topic: str = "general", include_raw_content: bool = True) -> list[dict]:
-    """
-    Performs concurrent web searches using the Azure AI Search API.
+    """Performs concurrent web searches using the Azure AI Search API.
 
     Args:
         search_queries (List[str]): list of search queries to process
@@ -300,7 +298,6 @@ async def perplexity_search(search_queries):
                 ]
             }
     """
-
     headers = {
         "accept": "application/json",
         "content-type": "application/json",
@@ -340,7 +337,7 @@ async def perplexity_search(search_queries):
 
             # First citation gets the full content
             results.append({
-                "title": f"Perplexity Search, Source 1",
+                "title": "Perplexity Search, Source 1",
                 "url": citations[0],
                 "content": content,
                 "raw_content": content,
@@ -372,10 +369,10 @@ async def perplexity_search(search_queries):
     return search_docs
 
 @traceable
-async def exa_search(search_queries, max_characters: Optional[int] = None, num_results=5, 
-                     include_domains: Optional[List[str]] = None, 
-                     exclude_domains: Optional[List[str]] = None,
-                     subpages: Optional[int] = None):
+async def exa_search(search_queries, max_characters: int | None = None, num_results=5,
+                     include_domains: List[str] | None = None,
+                     exclude_domains: List[str] | None = None,
+                     subpages: int | None = None):
     """Search the web using the Exa API.
     
     Args:
@@ -576,8 +573,7 @@ async def exa_search(search_queries, max_characters: Optional[int] = None, num_r
 
 @traceable
 async def arxiv_search_async(search_queries, load_max_docs=5, get_full_documents=True, load_all_available_meta=True):
-    """
-    Performs concurrent searches on arXiv using the ArxivRetriever.
+    """Performs concurrent searches on arXiv using the ArxivRetriever.
 
     Args:
         search_queries (List[str]): List of search queries or article IDs
@@ -733,8 +729,7 @@ async def arxiv_search_async(search_queries, load_max_docs=5, get_full_documents
 
 @traceable
 async def pubmed_search_async(search_queries, top_k_results=5, email=None, api_key=None, doc_content_chars_max=4000):
-    """
-    Performs concurrent searches on PubMed using the PubMedAPIWrapper.
+    """Performs concurrent searches on PubMed using the PubMedAPIWrapper.
 
     Args:
         search_queries (List[str]): List of search queries
@@ -880,9 +875,8 @@ async def pubmed_search_async(search_queries, top_k_results=5, email=None, api_k
     return search_docs
 
 @traceable
-async def linkup_search(search_queries, depth: Optional[str] = "standard"):
-    """
-    Performs concurrent web searches using the Linkup API.
+async def linkup_search(search_queries, depth: str | None = "standard"):
+    """Performs concurrent web searches using the Linkup API.
 
     Args:
         search_queries (List[SearchQuery]): List of search queries to process
@@ -927,8 +921,7 @@ async def linkup_search(search_queries, depth: Optional[str] = "standard"):
 
 @traceable
 async def google_search_async(search_queries: Union[str, List[str]], max_results: int = 5, include_raw_content: bool = True):
-    """
-    Performs concurrent web searches using Google.
+    """Performs concurrent web searches using Google.
     Uses Google Custom Search API if environment variables are set, otherwise falls back to web scraping.
 
     Args:
@@ -939,8 +932,6 @@ async def google_search_async(search_queries: Union[str, List[str]], max_results
     Returns:
         List[dict]: List of search responses from Google, one per query
     """
-
-
     # Check for API credentials from environment variables
     api_key = os.environ.get("GOOGLE_API_KEY")
     cx = os.environ.get("GOOGLE_CX")
@@ -1187,8 +1178,7 @@ async def google_search_async(search_queries: Union[str, List[str]], max_results
             executor.shutdown(wait=False)
 
 async def scrape_pages(titles: List[str], urls: List[str]) -> str:
-    """
-    Scrapes content from a list of URLs and formats it into a readable markdown document.
+    """Scrapes content from a list of URLs and formats it into a readable markdown document.
     
     This function:
     1. Takes a list of page titles and URLs
@@ -1204,7 +1194,6 @@ async def scrape_pages(titles: List[str], urls: List[str]) -> str:
         str: A formatted string containing the full content of each page in markdown format,
              with clear section dividers and source attribution
     """
-    
     # Create an async HTTP client
     async with httpx.AsyncClient(follow_redirects=True, timeout=30.0) as client:
         pages = []
@@ -1235,15 +1224,17 @@ async def scrape_pages(titles: List[str], urls: List[str]) -> str:
                 pages.append(f"Error fetching URL: {str(e)}")
         
         # Create formatted output
-        formatted_output = f"Search results: \n\n"
+        # Optimization: Use list-based string construction (''.join()) instead of string concatenation (+=)
+        # This prevents O(N^2) memory allocations when building large result strings.
+        formatted_output_list = ["Search results: \n\n"]
         
         for i, (title, url, page) in enumerate(zip(titles, urls, pages)):
-            formatted_output += f"\n\n--- SOURCE {i+1}: {title} ---\n"
-            formatted_output += f"URL: {url}\n\n"
-            formatted_output += f"FULL CONTENT:\n {page}"
-            formatted_output += "\n\n" + "-" * 80 + "\n"
+            formatted_output_list.append(f"\n\n--- SOURCE {i+1}: {title} ---\n")
+            formatted_output_list.append(f"URL: {url}\n\n")
+            formatted_output_list.append(f"FULL CONTENT:\n {page}")
+            formatted_output_list.append("\n\n" + "-" * 80 + "\n")
         
-    return formatted_output
+    return "".join(formatted_output_list)
 
 @tool
 async def duckduckgo_search(search_queries: List[str]):
@@ -1368,8 +1359,7 @@ async def tavily_search(
     topic: Annotated[Literal["general", "news", "finance"], InjectedToolArg] = "general",
     config: RunnableConfig = None
 ) -> str:
-    """
-    Fetches results from Tavily search API.
+    """Fetches results from Tavily search API.
 
     Args:
         queries (List[str]): List of search queries
@@ -1387,9 +1377,6 @@ async def tavily_search(
         include_raw_content=True
     )
 
-    # Format the search results directly using the raw_content already provided
-    formatted_output = f"Search results: \n\n"
-    
     # Deduplicate results by URL
     unique_results = {}
     for response in search_results:
@@ -1440,24 +1427,26 @@ async def tavily_search(
         }
 
     # Format the unique results
+    # Optimization: Use list-based string construction (''.join()) instead of string concatenation (+=)
+    # This prevents O(N^2) memory allocations when building large result strings.
+    formatted_output_list = ["Search results: \n\n"]
     for i, (url, result) in enumerate(unique_results.items()):
-        formatted_output += f"\n\n--- SOURCE {i+1}: {result['title']} ---\n"
-        formatted_output += f"URL: {url}\n\n"
-        formatted_output += f"SUMMARY:\n{result['content']}\n\n"
+        formatted_output_list.append(f"\n\n--- SOURCE {i+1}: {result['title']} ---\n")
+        formatted_output_list.append(f"URL: {url}\n\n")
+        formatted_output_list.append(f"SUMMARY:\n{result['content']}\n\n")
         if result.get('raw_content'):
-            formatted_output += f"FULL CONTENT:\n{result['raw_content'][:max_char_to_include]}"  # Limit content size
-        formatted_output += "\n\n" + "-" * 80 + "\n"
+            formatted_output_list.append(f"FULL CONTENT:\n{result['raw_content'][:max_char_to_include]}")  # Limit content size
+        formatted_output_list.append("\n\n" + "-" * 80 + "\n")
     
     if unique_results:
-        return formatted_output
+        return "".join(formatted_output_list)
     else:
         return "No valid search results found. Please try different search queries or use a different search API."
 
 
 @tool
 async def azureaisearch_search(queries: List[str], max_results: int = 5, topic: str = "general") -> str:
-    """
-    Fetches results from Azure AI Search API.
+    """Fetches results from Azure AI Search API.
     
     Args:
         queries (List[str]): List of search queries
@@ -1474,7 +1463,7 @@ async def azureaisearch_search(queries: List[str], max_results: int = 5, topic: 
     )
 
     # Format the search results directly using the raw_content already provided
-    formatted_output = f"Search results: \n\n"
+    formatted_output = "Search results: \n\n"
     
     # Deduplicate results by URL
     unique_results = {}
@@ -1485,16 +1474,19 @@ async def azureaisearch_search(queries: List[str], max_results: int = 5, topic: 
                 unique_results[url] = result
     
     # Format the unique results
+    # Optimization: Use list-based string construction (''.join()) instead of string concatenation (+=)
+    # This prevents O(N^2) memory allocations when building large result strings.
+    formatted_output_list = ["Search results: \n\n"]
     for i, (url, result) in enumerate(unique_results.items()):
-        formatted_output += f"\n\n--- SOURCE {i+1}: {result['title']} ---\n"
-        formatted_output += f"URL: {url}\n\n"
-        formatted_output += f"SUMMARY:\n{result['content']}\n\n"
+        formatted_output_list.append(f"\n\n--- SOURCE {i+1}: {result['title']} ---\n")
+        formatted_output_list.append(f"URL: {url}\n\n")
+        formatted_output_list.append(f"SUMMARY:\n{result['content']}\n\n")
         if result.get('raw_content'):
-            formatted_output += f"FULL CONTENT:\n{result['raw_content'][:30000]}"  # Limit content size
-        formatted_output += "\n\n" + "-" * 80 + "\n"
+            formatted_output_list.append(f"FULL CONTENT:\n{result['raw_content'][:30000]}")  # Limit content size
+        formatted_output_list.append("\n\n" + "-" * 80 + "\n")
     
     if unique_results:
-        return formatted_output
+        return "".join(formatted_output_list)
     else:
         return "No valid search results found. Please try different search queries or use a different search API."
 
@@ -1629,7 +1621,7 @@ async def load_mcp_server_config(path: str) -> dict:
     """Load MCP server configuration from a file."""
 
     def _load():
-        with open(path, "r") as f:
+        with open(path) as f:
             config = json.load(f)
         return config
 
