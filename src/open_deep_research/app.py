@@ -27,6 +27,8 @@ async def main(message: cl.Message):
         inputs = {"messages": messages}
 
         final_report_text = ""
+        # ⚡ Bolt: Use a list to accumulate string chunks to avoid O(N^2) string concatenation overhead
+        final_report_chunks = []
         streamed_text = False
         final_state = None
 
@@ -47,7 +49,7 @@ async def main(message: cl.Message):
                     content = data["chunk"].content
                     if content:
                         await msg.stream_token(content)
-                        final_report_text += content
+                        final_report_chunks.append(content)
                         streamed_text = True
 
                 # Provide feedback for other nodes
@@ -82,6 +84,9 @@ async def main(message: cl.Message):
                 if content:
                     await msg.stream_token(content)
                     final_report_text = content
+        elif streamed_text:
+            # ⚡ Join all streamed chunks efficiently at the end of streaming
+            final_report_text = "".join(final_report_chunks)
 
     # Finalize the message
     await msg.update()
