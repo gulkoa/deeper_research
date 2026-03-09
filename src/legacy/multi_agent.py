@@ -246,6 +246,8 @@ async def supervisor_tools(state: ReportState, config: RunnableConfig)  -> Comma
     intro_content = None
     conclusion_content = None
     source_str = ""
+    # ⚡ Bolt: Using list to accumulate strings for O(N) performance
+    source_str_chunks = []
 
     # Get tools based on configuration
     supervisor_tool_list = await get_supervisor_tools(config)
@@ -298,7 +300,10 @@ async def supervisor_tools(state: ReportState, config: RunnableConfig)  -> Comma
             else:
                 conclusion_content = observation.content
         elif tool_call["name"] in search_tool_names and configurable.include_source_str:
-            source_str += cast(str, observation)
+            source_str_chunks.append(cast(str, observation))
+
+    if source_str_chunks:
+        source_str = "".join(source_str_chunks)
 
     # After processing all tool calls, decide what to do next
     if sections_list:
@@ -400,6 +405,8 @@ async def research_agent_tools(state: SectionState, config: RunnableConfig):
     result = []
     completed_section = None
     source_str = ""
+    # ⚡ Bolt: Using list to accumulate strings for O(N) performance
+    source_str_chunks = []
     
     # Get tools based on configuration
     research_tool_list = await get_research_tools(config)
@@ -432,8 +439,11 @@ async def research_agent_tools(state: SectionState, config: RunnableConfig):
 
         # Store the source string if a search tool was called
         if tool_call["name"] in search_tool_names and configurable.include_source_str:
-            source_str += cast(str, observation)
+            source_str_chunks.append(cast(str, observation))
     
+    if source_str_chunks:
+        source_str = "".join(source_str_chunks)
+
     # After processing all tools, decide what to do next
     state_update = {"messages": result}
     if completed_section:
