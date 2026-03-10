@@ -1,6 +1,8 @@
 import chainlit as cl
-from langchain_core.messages import HumanMessage, AIMessage
+from langchain_core.messages import AIMessage, HumanMessage
+
 from open_deep_research.deep_researcher import deep_researcher
+
 
 @cl.on_chat_start
 def start():
@@ -26,7 +28,9 @@ async def main(message: cl.Message):
         config = {"configurable": {"thread_id": message.id}}
         inputs = {"messages": messages}
 
-        final_report_text = ""
+        # Optimization: Use list append and join instead of string concatenation (+=)
+        # for accumulating large streaming responses, which avoids O(N^2) overhead
+        final_report_text = []
         streamed_text = False
         final_state = None
 
@@ -47,7 +51,7 @@ async def main(message: cl.Message):
                     content = data["chunk"].content
                     if content:
                         await msg.stream_token(content)
-                        final_report_text += content
+                        final_report_text.append(content)
                         streamed_text = True
 
                 # Provide feedback for other nodes
@@ -81,12 +85,12 @@ async def main(message: cl.Message):
                 content = last_message.content
                 if content:
                     await msg.stream_token(content)
-                    final_report_text = content
+                    final_report_text = [content]
 
     # Finalize the message
     await msg.update()
 
     # Update history with the AI response
     if final_report_text:
-        messages.append(AIMessage(content=final_report_text))
+        messages.append(AIMessage(content="".join(final_report_text)))
         cl.user_session.set("messages", messages)

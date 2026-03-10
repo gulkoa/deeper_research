@@ -1,13 +1,14 @@
-import os
 import asyncio
+import os
+from typing import Any
+
 from langgraph_sdk import Auth
 from langgraph_sdk.auth.types import StudioUser
-from supabase import create_client, Client
-from typing import Optional, Any
+from supabase import Client, create_client
 
 supabase_url = os.environ.get("SUPABASE_URL")
 supabase_key = os.environ.get("SUPABASE_KEY")
-supabase: Optional[Client] = None
+supabase: Client | None = None
 
 if supabase_url and supabase_key:
     supabase = create_client(supabase_url, supabase_key)
@@ -21,7 +22,6 @@ auth = Auth()
 @auth.authenticate
 async def get_current_user(authorization: str | None) -> Auth.types.MinimalUserDict:
     """Check if the user's JWT token is valid using Supabase."""
-
     # Ensure we have authorization header
     if not authorization:
         raise Auth.exceptions.HTTPException(
@@ -81,7 +81,6 @@ async def on_thread_create(
     1. Sets metadata on the thread being created to track ownership
     2. Returns a filter that ensures only the creator can access it
     """
-
     if isinstance(ctx.user, StudioUser):
         return
 
@@ -139,7 +138,6 @@ async def on_assistants_read(
     metadata since the assistant already exists - we just need to
     return a filter to ensure users can only see their own assistants.
     """
-
     if isinstance(ctx.user, StudioUser):
         return
 
