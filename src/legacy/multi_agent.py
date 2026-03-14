@@ -1,26 +1,24 @@
-from typing import List, Annotated, TypedDict, Literal, cast
-from pydantic import BaseModel, Field
 import operator
 import warnings
+from typing import Annotated, List, Literal, TypedDict, cast
 
 from langchain.chat_models import init_chat_model
-from langchain_core.tools import tool, BaseTool
 from langchain_core.runnables import RunnableConfig
+from langchain_core.tools import BaseTool, tool
 from langchain_mcp_adapters.client import MultiServerMCPClient
-from langgraph.graph import MessagesState
-
+from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.types import Command, Send
-from langgraph.graph import START, END, StateGraph
+from pydantic import BaseModel, Field
 
 from legacy.configuration import MultiAgentConfiguration
+from legacy.prompts import RESEARCH_INSTRUCTIONS, SUPERVISOR_INSTRUCTIONS
 from legacy.utils import (
-    get_config_value,
-    tavily_search,
     duckduckgo_search,
+    get_config_value,
     get_today_str,
+    tavily_search,
 )
 
-from legacy.prompts import SUPERVISOR_INSTRUCTIONS, RESEARCH_INSTRUCTIONS
 
 ## Tools factory - will be initialized based on configuration
 def get_search_tool(config: RunnableConfig):
@@ -187,7 +185,6 @@ async def get_research_tools(config: RunnableConfig) -> list[BaseTool]:
 
 async def supervisor(state: ReportState, config: RunnableConfig):
     """LLM decides whether to call a tool or not"""
-
     # Messages
     messages = state["messages"]
 
@@ -245,7 +242,7 @@ async def supervisor_tools(state: ReportState, config: RunnableConfig)  -> Comma
     sections_list = []
     intro_content = None
     conclusion_content = None
-    source_str = ""
+    source_str_parts = []
 
     # Get tools based on configuration
     supervisor_tool_list = await get_supervisor_tools(config)
@@ -298,7 +295,7 @@ async def supervisor_tools(state: ReportState, config: RunnableConfig)  -> Comma
             else:
                 conclusion_content = observation.content
         elif tool_call["name"] in search_tool_names and configurable.include_source_str:
-            source_str += cast(str, observation)
+            source_str_parts.append(cast(str, observation))
 
     # After processing all tool calls, decide what to do next
     if sections_list:
@@ -332,14 +329,13 @@ async def supervisor_tools(state: ReportState, config: RunnableConfig)  -> Comma
         state_update = {"messages": result}
 
     # Include source string for evaluation
-    if configurable.include_source_str and source_str:
-        state_update["source_str"] = source_str
+    if configurable.include_source_str and source_str_parts:
+        state_update["source_str"] = "".join(source_str_parts)
 
     return Command(goto="supervisor", update=state_update)
 
 async def supervisor_should_continue(state: ReportState) -> str:
     """Decide if we should continue the loop or stop based upon whether the LLM made a tool call"""
-
     messages = state["messages"]
     last_message = messages[-1]
     # End because the supervisor asked a question or is finished
@@ -352,7 +348,6 @@ async def supervisor_should_continue(state: ReportState) -> str:
 
 async def research_agent(state: SectionState, config: RunnableConfig):
     """LLM decides whether to call a tool or not"""
-    
     # Get configuration
     configurable = MultiAgentConfiguration.from_runnable_config(config)
     researcher_model = get_config_value(configurable.researcher_model)
@@ -399,7 +394,7 @@ async def research_agent_tools(state: SectionState, config: RunnableConfig):
 
     result = []
     completed_section = None
-    source_str = ""
+    source_str_parts = []
     
     # Get tools based on configuration
     research_tool_list = await get_research_tools(config)
@@ -432,21 +427,20 @@ async def research_agent_tools(state: SectionState, config: RunnableConfig):
 
         # Store the source string if a search tool was called
         if tool_call["name"] in search_tool_names and configurable.include_source_str:
-            source_str += cast(str, observation)
+            source_str_parts.append(cast(str, observation))
     
     # After processing all tools, decide what to do next
     state_update = {"messages": result}
     if completed_section:
         # Write the completed section to state and return to the supervisor
         state_update["completed_sections"] = [completed_section]
-    if configurable.include_source_str and source_str:
-        state_update["source_str"] = source_str
+    if configurable.include_source_str and source_str_parts:
+        state_update["source_str"] = "".join(source_str_parts)
 
     return state_update
 
 async def research_agent_should_continue(state: SectionState) -> str:
     """Decide if we should continue the loop or stop based upon whether the LLM made a tool call"""
-
     messages = state["messages"]
     last_message = messages[-1]
 
