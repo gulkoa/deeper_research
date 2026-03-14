@@ -1,28 +1,24 @@
 import asyncio
-import os
-import typer
-from typing_extensions import Annotated
-from rich.console import Console
-from rich.panel import Panel
-from rich.live import Live
-from rich.layout import Layout
-from rich.tree import Tree
-from rich.text import Text
-from rich.style import Style
 
-from langchain_core.messages import HumanMessage, AIMessage, BaseMessage
+import typer
+from langchain_core.messages import AIMessage, HumanMessage
+from rich.console import Console
+from rich.layout import Layout
+from rich.live import Live
+from rich.panel import Panel
+from rich.text import Text
+from rich.tree import Tree
+from typing_extensions import Annotated
 
 from open_deep_research.deep_researcher import deep_researcher
 from open_deep_research.state import AgentInputState
-from open_deep_research.configuration import Configuration, SearchAPI
 
 app = typer.Typer(help="Open Deep Research CLI")
 console = Console()
 
 @app.callback()
 def main():
-    """
-    Open Deep Research CLI.
+    """Open Deep Research CLI.
     """
     pass
 
@@ -49,8 +45,7 @@ async def run_research(
     research_model: str,
     search_api: str,
 ):
-    """
-    Async implementation of the research command.
+    """Async implementation of the research command.
     """
     # Configuration
     config = {
@@ -194,8 +189,7 @@ def research(
     research_model: Annotated[str, typer.Option(help="Model for research")] = "openai:gpt-4.1",
     search_api: Annotated[str, typer.Option(help="Search API to use")] = "tavily",
 ):
-    """
-    Run deep research on a topic.
+    """Run deep research on a topic.
     """
     asyncio.run(run_research(topic, max_depth, max_concurrent, research_model, search_api))
 
