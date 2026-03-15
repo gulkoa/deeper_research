@@ -1387,9 +1387,6 @@ async def tavily_search(
         include_raw_content=True
     )
 
-    # Format the search results directly using the raw_content already provided
-    formatted_output = f"Search results: \n\n"
-    
     # Deduplicate results by URL
     unique_results = {}
     for response in search_results:
@@ -1439,17 +1436,20 @@ async def tavily_search(
             for doc in stitched_docs
         }
 
+    # Format the search results directly using the raw_content already provided
+    formatted_chunks = ["Search results: \n\n"]
+
     # Format the unique results
     for i, (url, result) in enumerate(unique_results.items()):
-        formatted_output += f"\n\n--- SOURCE {i+1}: {result['title']} ---\n"
-        formatted_output += f"URL: {url}\n\n"
-        formatted_output += f"SUMMARY:\n{result['content']}\n\n"
+        formatted_chunks.append(f"\n\n--- SOURCE {i+1}: {result['title']} ---\n")
+        formatted_chunks.append(f"URL: {url}\n\n")
+        formatted_chunks.append(f"SUMMARY:\n{result['content']}\n\n")
         if result.get('raw_content'):
-            formatted_output += f"FULL CONTENT:\n{result['raw_content'][:max_char_to_include]}"  # Limit content size
-        formatted_output += "\n\n" + "-" * 80 + "\n"
+            formatted_chunks.append(f"FULL CONTENT:\n{result['raw_content'][:max_char_to_include]}")  # Limit content size
+        formatted_chunks.append("\n\n" + "-" * 80 + "\n")
     
     if unique_results:
-        return formatted_output
+        return "".join(formatted_chunks)
     else:
         return "No valid search results found. Please try different search queries or use a different search API."
 
@@ -1473,9 +1473,6 @@ async def azureaisearch_search(queries: List[str], max_results: int = 5, topic: 
         include_raw_content=True
     )
 
-    # Format the search results directly using the raw_content already provided
-    formatted_output = f"Search results: \n\n"
-    
     # Deduplicate results by URL
     unique_results = {}
     for response in search_results:
@@ -1484,17 +1481,20 @@ async def azureaisearch_search(queries: List[str], max_results: int = 5, topic: 
             if url not in unique_results:
                 unique_results[url] = result
     
+    # Format the search results directly using the raw_content already provided
+    formatted_chunks = ["Search results: \n\n"]
+
     # Format the unique results
     for i, (url, result) in enumerate(unique_results.items()):
-        formatted_output += f"\n\n--- SOURCE {i+1}: {result['title']} ---\n"
-        formatted_output += f"URL: {url}\n\n"
-        formatted_output += f"SUMMARY:\n{result['content']}\n\n"
+        formatted_chunks.append(f"\n\n--- SOURCE {i+1}: {result['title']} ---\n")
+        formatted_chunks.append(f"URL: {url}\n\n")
+        formatted_chunks.append(f"SUMMARY:\n{result['content']}\n\n")
         if result.get('raw_content'):
-            formatted_output += f"FULL CONTENT:\n{result['raw_content'][:30000]}"  # Limit content size
-        formatted_output += "\n\n" + "-" * 80 + "\n"
+            formatted_chunks.append(f"FULL CONTENT:\n{result['raw_content'][:30000]}")  # Limit content size
+        formatted_chunks.append("\n\n" + "-" * 80 + "\n")
     
     if unique_results:
-        return formatted_output
+        return "".join(formatted_chunks)
     else:
         return "No valid search results found. Please try different search queries or use a different search API."
 
