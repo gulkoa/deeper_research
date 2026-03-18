@@ -5,7 +5,7 @@ import logging
 import os
 import warnings
 from datetime import datetime, timedelta, timezone
-from typing import Annotated, Any, Dict, List, Literal, Optional
+from typing import Annotated, Any, Dict, List, Literal
 
 import aiohttp
 from langchain.chat_models import init_chat_model
@@ -83,13 +83,13 @@ async def tavily_search(
     
     # Initialize summarization model with retry logic
     model_api_key = get_api_key_for_model(configurable.summarization_model, config)
-    summarization_model = init_chat_model(
-        model=configurable.summarization_model,
-        max_tokens=configurable.summarization_model_max_tokens,
-        api_key=model_api_key,
-        tags=["langsmith:nostream"]
-    ).with_structured_output(Summary).with_retry(
-        stop_after_attempt=configurable.max_structured_output_retries
+
+    # Cache model initialization to avoid Pydantic schema generation overhead on each tool call
+    summarization_model = _get_summarization_model(
+        configurable.summarization_model,
+        configurable.summarization_model_max_tokens,
+        model_api_key,
+        configurable.max_structured_output_retries
     )
     
     # Step 4: Create summarization tasks (skip empty content)
@@ -216,6 +216,19 @@ async def summarize_webpage(model: BaseChatModel, webpage_content: str) -> str:
         logging.warning(f"Summarization failed with error: {str(e)}, returning original content")
         return webpage_content
 
+import functools
+
+@functools.lru_cache(maxsize=1)
+def _get_summarization_model(model: str, max_tokens: int, api_key: str, max_retries: int):
+    return init_chat_model(
+        model=model,
+        max_tokens=max_tokens,
+        api_key=api_key,
+        tags=["langsmith:nostream"]
+    ).with_structured_output(Summary).with_retry(
+        stop_after_attempt=max_retries
+    )
+
 ##########################
 # Reflection Tool Utils
 ##########################
@@ -254,7 +267,7 @@ def think_tool(reflection: str) -> str:
 async def get_mcp_access_token(
     supabase_token: str,
     base_mcp_url: str,
-) -> Optional[Dict[str, Any]]:
+) -> Dict[str, Any] | None:
     """Exchange Supabase token for MCP access token using OAuth token exchange.
     
     Args:
