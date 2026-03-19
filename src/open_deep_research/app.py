@@ -1,6 +1,8 @@
 import chainlit as cl
-from langchain_core.messages import HumanMessage, AIMessage
+from langchain_core.messages import AIMessage, HumanMessage
+
 from open_deep_research.deep_researcher import deep_researcher
+
 
 @cl.on_chat_start
 def start():
