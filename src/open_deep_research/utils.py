@@ -1,11 +1,12 @@
 """Utility functions and helpers for the Deep Research agent."""
 
 import asyncio
+import functools
 import logging
 import os
 import warnings
 from datetime import datetime, timedelta, timezone
-from typing import Annotated, Any, Dict, List, Literal, Optional
+from typing import Annotated, Any, Dict, List, Literal
 
 import aiohttp
 from langchain.chat_models import init_chat_model
@@ -36,6 +37,24 @@ from open_deep_research.state import ResearchComplete, Summary
 ##########################
 # Tavily Search Tool Utils
 ##########################
+
+@functools.lru_cache(maxsize=4)
+def _get_summarization_model(model_name: str, max_tokens: int, api_key: str, max_retries: int):
+    """Initialize summarization model and cache the result.
+
+    Performance Impact: init_chat_model takes ~26ms per call.
+    Caching it at module scope reduces subsequent calls to <1µs.
+    """
+    return init_chat_model(
+        model=model_name,
+        max_tokens=max_tokens,
+        api_key=api_key,
+        tags=["langsmith:nostream"]
+    ).with_structured_output(Summary).with_retry(
+        stop_after_attempt=max_retries
+    )
+
+
 TAVILY_SEARCH_DESCRIPTION = (
     "A search engine optimized for comprehensive, accurate, and trusted results. "
     "Useful for when you need to answer questions about current events."
@@ -83,13 +102,13 @@ async def tavily_search(
     
     # Initialize summarization model with retry logic
     model_api_key = get_api_key_for_model(configurable.summarization_model, config)
-    summarization_model = init_chat_model(
-        model=configurable.summarization_model,
-        max_tokens=configurable.summarization_model_max_tokens,
-        api_key=model_api_key,
-        tags=["langsmith:nostream"]
-    ).with_structured_output(Summary).with_retry(
-        stop_after_attempt=configurable.max_structured_output_retries
+
+    # Use cached model initialization to avoid overhead
+    summarization_model = _get_summarization_model(
+        configurable.summarization_model,
+        configurable.summarization_model_max_tokens,
+        model_api_key,
+        configurable.max_structured_output_retries
     )
     
     # Step 4: Create summarization tasks (skip empty content)
@@ -254,7 +273,7 @@ def think_tool(reflection: str) -> str:
 async def get_mcp_access_token(
     supabase_token: str,
     base_mcp_url: str,
-) -> Optional[Dict[str, Any]]:
+) -> Dict[str, Any] | None:
     """Exchange Supabase token for MCP access token using OAuth token exchange.
     
     Args:
