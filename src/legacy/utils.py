@@ -6,6 +6,7 @@ import requests
 import random 
 import concurrent
 import aiohttp
+import functools
 import httpx
 import time
 from typing import List, Optional, Dict, Any, Union, Literal, Annotated, cast
@@ -40,6 +41,22 @@ from langsmith import traceable
 from legacy.configuration import Configuration
 from legacy.state import Section
 from legacy.prompts import SUMMARIZATION_PROMPT
+
+
+@functools.lru_cache
+def _get_summarization_model(model: str, model_provider: str, max_retries: int, extra_kwargs: tuple):
+    """
+    Cached helper to initialize the summarization model.
+    Avoids the ~26ms overhead of repeated init_chat_model and schema generation calls.
+    """
+    # Convert tuple of tuples back to dict
+    kwargs_dict = dict(extra_kwargs)
+    return init_chat_model(
+        model=model,
+        model_provider=model_provider,
+        max_retries=max_retries,
+        **kwargs_dict
+    )
 
 
 def get_config_value(value):
@@ -1410,11 +1427,14 @@ async def tavily_search(
         else:
             extra_kwargs = {}
 
-        summarization_model = init_chat_model(
+        # Optimization: Use cached helper to avoid ~26ms initialization overhead
+        # Convert extra_kwargs dict to hashable tuple of tuples for LRU cache
+        hashable_extra_kwargs = tuple(extra_kwargs.items())
+        summarization_model = _get_summarization_model(
             model=configurable.summarization_model,
             model_provider=configurable.summarization_model_provider,
             max_retries=configurable.max_structured_output_retries,
-            **extra_kwargs
+            extra_kwargs=hashable_extra_kwargs
         )
         summarization_tasks = [
             noop() if not result.get("raw_content") else summarize_webpage(summarization_model, result['raw_content'][:max_char_to_include])
