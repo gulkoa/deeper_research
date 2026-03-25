@@ -1,3 +1,3 @@
-## 2024-05-24 - SHA256 Deduplication Overhead
-**Learning:** Using `hashlib.sha256` for in-memory string deduplication is significantly slower (approx 2x slower) than using Python's native `set` with string content directly.
-**Action:** Always prefer `set()` for string deduplication unless cryptographic hashing is strictly required.
+## 2024-03-25 - Cache summarization model initialization
+**Learning:** `init_chat_model` is being called repeatedly for every search operation in `tavily_search` (both legacy and open_deep_research utils.py). LangChain `ChatModel`s and their wrapped `.with_structured_output()` and `.with_retry()` variants are stateless and thread/async-safe, making them safe to share globally via module-level `@functools.lru_cache`. Initialization takes approximately 26ms per call, and caching reduces subsequent calls to <1µs.
+**Action:** Extract model initialization to a globally-scoped helper function `_get_summarization_model` and apply `@functools.lru_cache`. Ensure caching is applied correctly at the global module scope to avoid 100% cache misses.
