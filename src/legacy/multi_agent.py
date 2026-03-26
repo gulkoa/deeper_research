@@ -218,9 +218,10 @@ async def supervisor(state: ReportState, config: RunnableConfig):
     )
 
     # Get system prompt
-    system_prompt = SUPERVISOR_INSTRUCTIONS.format(today=get_today_str())
+    system_prompt_parts = [SUPERVISOR_INSTRUCTIONS.format(today=get_today_str())]
     if configurable.mcp_prompt:
-        system_prompt += f"\n\n{configurable.mcp_prompt}"
+        system_prompt_parts.append(f"\n\n{configurable.mcp_prompt}")
+    system_prompt = "".join(system_prompt_parts)
 
     # Invoke
     return {
@@ -362,13 +363,14 @@ async def research_agent(state: SectionState, config: RunnableConfig):
 
     # Get tools based on configuration
     research_tool_list = await get_research_tools(config)
-    system_prompt = RESEARCH_INSTRUCTIONS.format(
+    system_prompt_parts = [RESEARCH_INSTRUCTIONS.format(
         section_description=state["section"],
         number_of_queries=configurable.number_of_queries,
         today=get_today_str(),
-    )
+    )]
     if configurable.mcp_prompt:
-        system_prompt += f"\n\n{configurable.mcp_prompt}"
+        system_prompt_parts.append(f"\n\n{configurable.mcp_prompt}")
+    system_prompt = "".join(system_prompt_parts)
 
     # Ensure we have at least one user message (required by Anthropic)
     messages = state.get("messages", [])
