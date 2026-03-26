@@ -26,7 +26,7 @@ async def main(message: cl.Message):
         config = {"configurable": {"thread_id": message.id}}
         inputs = {"messages": messages}
 
-        final_report_text = ""
+        final_report_parts = []
         streamed_text = False
         final_state = None
 
@@ -47,7 +47,7 @@ async def main(message: cl.Message):
                     content = data["chunk"].content
                     if content:
                         await msg.stream_token(content)
-                        final_report_text += content
+                        final_report_parts.append(content)
                         streamed_text = True
 
                 # Provide feedback for other nodes
@@ -72,6 +72,8 @@ async def main(message: cl.Message):
                 elif node == "compress_research":
                     step.input = "Synthesizing findings..."
                     await step.update()
+
+        final_report_text = "".join(final_report_parts) if streamed_text else ""
 
         # If we didn't stream the report (e.g., it was a clarification question),
         # retrieve the last message from the final state and send it.
