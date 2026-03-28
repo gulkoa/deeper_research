@@ -965,7 +965,7 @@ async def google_search_async(search_queries: Union[str, List[str]], max_results
     # Use a semaphore to limit concurrent requests
     semaphore = asyncio.Semaphore(5 if use_api else 2)
     
-    async def search_single_query(query):
+    async def search_single_query(query, async_session, sync_session):
         async with semaphore:
             try:
                 results = []
@@ -987,25 +987,24 @@ async def google_search_async(search_queries: Union[str, List[str]], max_results
                         }
                         print(f"Requesting {num} results for '{query}' from Google API...")
 
-                        async with aiohttp.ClientSession() as session:
-                            async with session.get('https://www.googleapis.com/customsearch/v1', params=params) as response:
-                                if response.status != 200:
-                                    error_text = await response.text()
-                                    print(f"API error: {response.status}, {error_text}")
-                                    break
-                                    
-                                data = await response.json()
+                        async with async_session.get('https://www.googleapis.com/customsearch/v1', params=params) as response:
+                            if response.status != 200:
+                                error_text = await response.text()
+                                print(f"API error: {response.status}, {error_text}")
+                                break
                                 
-                                # Process search results
-                                for item in data.get('items', []):
-                                    result = {
-                                        "title": item.get('title', ''),
-                                        "url": item.get('link', ''),
-                                        "content": item.get('snippet', ''),
-                                        "score": None,
-                                        "raw_content": item.get('snippet', '')
-                                    }
-                                    results.append(result)
+                            data = await response.json()
+
+                            # Process search results
+                            for item in data.get('items', []):
+                                result = {
+                                    "title": item.get('title', ''),
+                                    "url": item.get('link', ''),
+                                    "content": item.get('snippet', ''),
+                                    "score": None,
+                                    "raw_content": item.get('snippet', '')
+                                }
+                                results.append(result)
                         
                         # Respect API quota with a small delay
                         await asyncio.sleep(0.2)
@@ -1032,7 +1031,7 @@ async def google_search_async(search_queries: Union[str, List[str]], max_results
                             
                             while fetched_results < max_results:
                                 # Send request to Google
-                                resp = requests.get(
+                                resp = sync_session.get(
                                     url="https://www.google.com/search",
                                     headers={
                                         "User-Agent": get_useragent(),
@@ -1113,48 +1112,47 @@ async def google_search_async(search_queries: Union[str, List[str]], max_results
                 if include_raw_content and results:
                     content_semaphore = asyncio.Semaphore(3)
                     
-                    async with aiohttp.ClientSession() as session:
-                        fetch_tasks = []
-                        
-                        async def fetch_full_content(result):
-                            async with content_semaphore:
-                                url = result['url']
-                                headers = {
-                                    'User-Agent': get_useragent(),
-                                    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8'
-                                }
-                                
-                                try:
-                                    await asyncio.sleep(0.2 + random.random() * 0.6)
-                                    async with session.get(url, headers=headers, timeout=10) as response:
-                                        if response.status == 200:
-                                            # Check content type to handle binary files
-                                            content_type = response.headers.get('Content-Type', '').lower()
-                                            
-                                            # Handle PDFs and other binary files
-                                            if 'application/pdf' in content_type or 'application/octet-stream' in content_type:
-                                                # For PDFs, indicate that content is binary and not parsed
-                                                result['raw_content'] = f"[Binary content: {content_type}. Content extraction not supported for this file type.]"
-                                            else:
-                                                try:
-                                                    # Try to decode as UTF-8 with replacements for non-UTF8 characters
-                                                    html = await response.text(errors='replace')
-                                                    soup = BeautifulSoup(html, 'html.parser')
-                                                    result['raw_content'] = soup.get_text()
-                                                except UnicodeDecodeError as ude:
-                                                    # Fallback if we still have decoding issues
-                                                    result['raw_content'] = f"[Could not decode content: {str(ude)}]"
-                                except Exception as e:
-                                    print(f"Warning: Failed to fetch content for {url}: {str(e)}")
-                                    result['raw_content'] = f"[Error fetching content: {str(e)}]"
-                                return result
-                        
-                        for result in results:
-                            fetch_tasks.append(fetch_full_content(result))
-                        
-                        updated_results = await asyncio.gather(*fetch_tasks)
-                        results = updated_results
-                        print(f"Fetched full content for {len(results)} results")
+                    fetch_tasks = []
+
+                    async def fetch_full_content(result):
+                        async with content_semaphore:
+                            url = result['url']
+                            headers = {
+                                'User-Agent': get_useragent(),
+                                'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8'
+                            }
+
+                            try:
+                                await asyncio.sleep(0.2 + random.random() * 0.6)
+                                async with async_session.get(url, headers=headers, timeout=10) as response:
+                                    if response.status == 200:
+                                        # Check content type to handle binary files
+                                        content_type = response.headers.get('Content-Type', '').lower()
+
+                                        # Handle PDFs and other binary files
+                                        if 'application/pdf' in content_type or 'application/octet-stream' in content_type:
+                                            # For PDFs, indicate that content is binary and not parsed
+                                            result['raw_content'] = f"[Binary content: {content_type}. Content extraction not supported for this file type.]"
+                                        else:
+                                            try:
+                                                # Try to decode as UTF-8 with replacements for non-UTF8 characters
+                                                html = await response.text(errors='replace')
+                                                soup = BeautifulSoup(html, 'html.parser')
+                                                result['raw_content'] = soup.get_text()
+                                            except UnicodeDecodeError as ude:
+                                                # Fallback if we still have decoding issues
+                                                result['raw_content'] = f"[Could not decode content: {str(ude)}]"
+                            except Exception as e:
+                                print(f"Warning: Failed to fetch content for {url}: {str(e)}")
+                                result['raw_content'] = f"[Error fetching content: {str(e)}]"
+                            return result
+
+                    for result in results:
+                        fetch_tasks.append(fetch_full_content(result))
+
+                    updated_results = await asyncio.gather(*fetch_tasks)
+                    results = updated_results
+                    print(f"Fetched full content for {len(results)} results")
                 
                 return {
                     "query": query,
@@ -1174,13 +1172,16 @@ async def google_search_async(search_queries: Union[str, List[str]], max_results
                 }
     
     try:
-        # Create tasks for all search queries
-        search_tasks = [search_single_query(query) for query in search_queries]
-        
-        # Execute all searches concurrently
-        search_results = await asyncio.gather(*search_tasks)
-        
-        return search_results
+        # Create shared sessions for connection pooling
+        async with aiohttp.ClientSession() as async_session:
+            with requests.Session() as sync_session:
+                # Create tasks for all search queries
+                search_tasks = [search_single_query(query, async_session, sync_session) for query in search_queries]
+
+                # Execute all searches concurrently
+                search_results = await asyncio.gather(*search_tasks)
+
+                return search_results
     finally:
         # Only shut down executor if it was created
         if executor:
