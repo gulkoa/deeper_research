@@ -127,13 +127,13 @@ def deduplicate_and_format_sources(
         raise ValueError(f"Invalid deduplication strategy: {deduplication_strategy}")
 
     # Format output
-    formatted_text = "Content from sources:\n"
+    formatted_text_list = ["Content from sources:\n"]
     for i, source in enumerate(unique_sources.values(), 1):
-        formatted_text += f"{'='*80}\n"  # Clear section separator
-        formatted_text += f"Source: {source['title']}\n"
-        formatted_text += f"{'-'*80}\n"  # Subsection separator
-        formatted_text += f"URL: {source['url']}\n===\n"
-        formatted_text += f"Most relevant content from source: {source['content']}\n===\n"
+        formatted_text_list.append(f"{'='*80}\n")  # Clear section separator
+        formatted_text_list.append(f"Source: {source['title']}\n")
+        formatted_text_list.append(f"{'-'*80}\n")  # Subsection separator
+        formatted_text_list.append(f"URL: {source['url']}\n===\n")
+        formatted_text_list.append(f"Most relevant content from source: {source['content']}\n===\n")
         if include_raw_content:
             # Using rough estimate of 4 characters per token
             char_limit = max_tokens_per_source * 4
@@ -144,16 +144,16 @@ def deduplicate_and_format_sources(
                 print(f"Warning: No raw_content found for source {source['url']}")
             if len(raw_content) > char_limit:
                 raw_content = raw_content[:char_limit] + "... [truncated]"
-            formatted_text += f"Full source content limited to {max_tokens_per_source} tokens: {raw_content}\n\n"
-        formatted_text += f"{'='*80}\n\n" # End section separator
+            formatted_text_list.append(f"Full source content limited to {max_tokens_per_source} tokens: {raw_content}\n\n")
+        formatted_text_list.append(f"{'='*80}\n\n") # End section separator
                 
-    return formatted_text.strip()
+    return "".join(formatted_text_list).strip()
 
 def format_sections(sections: list[Section]) -> str:
     """ Format a list of sections into a string """
-    formatted_str = ""
+    formatted_str_list = []
     for idx, section in enumerate(sections, 1):
-        formatted_str += f"""
+        formatted_str_list.append(f"""
 {'='*60}
 Section {idx}: {section.name}
 {'='*60}
@@ -165,8 +165,8 @@ Requires Research:
 Content:
 {section.content if section.content else '[Not yet written]'}
 
-"""
-    return formatted_str
+""")
+    return "".join(formatted_str_list)
 
 @traceable
 async def tavily_search_async(search_queries, max_results: int = 5, topic: Literal["general", "news", "finance"] = "general", include_raw_content: bool = True):
@@ -1235,15 +1235,15 @@ async def scrape_pages(titles: List[str], urls: List[str]) -> str:
                 pages.append(f"Error fetching URL: {str(e)}")
         
         # Create formatted output
-        formatted_output = f"Search results: \n\n"
+        formatted_output_list = [f"Search results: \n\n"]
         
         for i, (title, url, page) in enumerate(zip(titles, urls, pages)):
-            formatted_output += f"\n\n--- SOURCE {i+1}: {title} ---\n"
-            formatted_output += f"URL: {url}\n\n"
-            formatted_output += f"FULL CONTENT:\n {page}"
-            formatted_output += "\n\n" + "-" * 80 + "\n"
+            formatted_output_list.append(f"\n\n--- SOURCE {i+1}: {title} ---\n")
+            formatted_output_list.append(f"URL: {url}\n\n")
+            formatted_output_list.append(f"FULL CONTENT:\n {page}")
+            formatted_output_list.append("\n\n" + "-" * 80 + "\n")
         
-    return formatted_output
+    return "".join(formatted_output_list)
 
 @tool
 async def duckduckgo_search(search_queries: List[str]):
@@ -1388,7 +1388,7 @@ async def tavily_search(
     )
 
     # Format the search results directly using the raw_content already provided
-    formatted_output = f"Search results: \n\n"
+    formatted_output_list = [f"Search results: \n\n"]
     
     # Deduplicate results by URL
     unique_results = {}
@@ -1441,15 +1441,15 @@ async def tavily_search(
 
     # Format the unique results
     for i, (url, result) in enumerate(unique_results.items()):
-        formatted_output += f"\n\n--- SOURCE {i+1}: {result['title']} ---\n"
-        formatted_output += f"URL: {url}\n\n"
-        formatted_output += f"SUMMARY:\n{result['content']}\n\n"
+        formatted_output_list.append(f"\n\n--- SOURCE {i+1}: {result['title']} ---\n")
+        formatted_output_list.append(f"URL: {url}\n\n")
+        formatted_output_list.append(f"SUMMARY:\n{result['content']}\n\n")
         if result.get('raw_content'):
-            formatted_output += f"FULL CONTENT:\n{result['raw_content'][:max_char_to_include]}"  # Limit content size
-        formatted_output += "\n\n" + "-" * 80 + "\n"
+            formatted_output_list.append(f"FULL CONTENT:\n{result['raw_content'][:max_char_to_include]}")  # Limit content size
+        formatted_output_list.append("\n\n" + "-" * 80 + "\n")
     
     if unique_results:
-        return formatted_output
+        return "".join(formatted_output_list)
     else:
         return "No valid search results found. Please try different search queries or use a different search API."
 
@@ -1474,7 +1474,7 @@ async def azureaisearch_search(queries: List[str], max_results: int = 5, topic: 
     )
 
     # Format the search results directly using the raw_content already provided
-    formatted_output = f"Search results: \n\n"
+    formatted_output_list = [f"Search results: \n\n"]
     
     # Deduplicate results by URL
     unique_results = {}
@@ -1486,15 +1486,15 @@ async def azureaisearch_search(queries: List[str], max_results: int = 5, topic: 
     
     # Format the unique results
     for i, (url, result) in enumerate(unique_results.items()):
-        formatted_output += f"\n\n--- SOURCE {i+1}: {result['title']} ---\n"
-        formatted_output += f"URL: {url}\n\n"
-        formatted_output += f"SUMMARY:\n{result['content']}\n\n"
+        formatted_output_list.append(f"\n\n--- SOURCE {i+1}: {result['title']} ---\n")
+        formatted_output_list.append(f"URL: {url}\n\n")
+        formatted_output_list.append(f"SUMMARY:\n{result['content']}\n\n")
         if result.get('raw_content'):
-            formatted_output += f"FULL CONTENT:\n{result['raw_content'][:30000]}"  # Limit content size
-        formatted_output += "\n\n" + "-" * 80 + "\n"
+            formatted_output_list.append(f"FULL CONTENT:\n{result['raw_content'][:30000]}")  # Limit content size
+        formatted_output_list.append("\n\n" + "-" * 80 + "\n")
     
     if unique_results:
-        return formatted_output
+        return "".join(formatted_output_list)
     else:
         return "No valid search results found. Please try different search queries or use a different search API."
 
