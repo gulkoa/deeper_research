@@ -5,7 +5,7 @@ import logging
 import os
 import warnings
 from datetime import datetime, timedelta, timezone
-from typing import Annotated, Any, Dict, List, Literal, Optional
+from typing import Annotated, Any, Dict, List, Literal
 
 import aiohttp
 from langchain.chat_models import init_chat_model
@@ -254,12 +254,14 @@ def think_tool(reflection: str) -> str:
 async def get_mcp_access_token(
     supabase_token: str,
     base_mcp_url: str,
-) -> Optional[Dict[str, Any]]:
+    session: aiohttp.ClientSession | None = None,
+) -> Dict[str, Any] | None:
     """Exchange Supabase token for MCP access token using OAuth token exchange.
     
     Args:
         supabase_token: Valid Supabase authentication token
         base_mcp_url: Base URL of the MCP server
+        session: Optional aiohttp.ClientSession for connection pooling
         
     Returns:
         Token data dictionary if successful, None if failed
@@ -275,11 +277,11 @@ async def get_mcp_access_token(
         }
         
         # Execute token exchange request
-        async with aiohttp.ClientSession() as session:
-            token_url = base_mcp_url.rstrip("/") + "/oauth/token"
-            headers = {"Content-Type": "application/x-www-form-urlencoded"}
-            
-            async with session.post(token_url, headers=headers, data=form_data) as response:
+        token_url = base_mcp_url.rstrip("/") + "/oauth/token"
+        headers = {"Content-Type": "application/x-www-form-urlencoded"}
+
+        async def _execute_request(req_session: aiohttp.ClientSession):
+            async with req_session.post(token_url, headers=headers, data=form_data) as response:
                 if response.status == 200:
                     # Successfully obtained token
                     token_data = await response.json()
@@ -288,6 +290,13 @@ async def get_mcp_access_token(
                     # Log error details for debugging
                     response_text = await response.text()
                     logging.error(f"Token exchange failed: {response_text}")
+                    return None
+
+        if session is not None:
+            return await _execute_request(session)
+        else:
+            async with aiohttp.ClientSession() as temp_session:
+                return await _execute_request(temp_session)
                     
     except Exception as e:
         logging.error(f"Error during token exchange: {e}")
@@ -353,11 +362,15 @@ async def set_tokens(config: RunnableConfig, tokens: dict[str, Any]):
     # Store the tokens
     await store.aput((user_id, "tokens"), "data", tokens)
 
-async def fetch_tokens(config: RunnableConfig) -> dict[str, Any]:
+async def fetch_tokens(
+    config: RunnableConfig,
+    session: aiohttp.ClientSession | None = None
+) -> dict[str, Any]:
     """Fetch and refresh MCP tokens, obtaining new ones if needed.
     
     Args:
         config: Runtime configuration with authentication details
+        session: Optional aiohttp.ClientSession for connection pooling
         
     Returns:
         Valid token dictionary, or None if unable to obtain tokens
@@ -378,7 +391,7 @@ async def fetch_tokens(config: RunnableConfig) -> dict[str, Any]:
         return None
     
     # Exchange Supabase token for MCP tokens
-    mcp_tokens = await get_mcp_access_token(supabase_token, mcp_config.get("url"))
+    mcp_tokens = await get_mcp_access_token(supabase_token, mcp_config.get("url"), session=session)
     if not mcp_tokens:
         return None
 
@@ -467,7 +480,8 @@ async def load_mcp_tools(
     
     # Step 1: Handle authentication if required
     if configurable.mcp_config and configurable.mcp_config.auth_required:
-        mcp_tokens = await fetch_tokens(config)
+        async with aiohttp.ClientSession() as session:
+            mcp_tokens = await fetch_tokens(config, session=session)
     else:
         mcp_tokens = None
     
