@@ -245,7 +245,7 @@ async def supervisor_tools(state: ReportState, config: RunnableConfig)  -> Comma
     sections_list = []
     intro_content = None
     conclusion_content = None
-    source_str = ""
+    source_str_parts = []
 
     # Get tools based on configuration
     supervisor_tool_list = await get_supervisor_tools(config)
@@ -298,7 +298,7 @@ async def supervisor_tools(state: ReportState, config: RunnableConfig)  -> Comma
             else:
                 conclusion_content = observation.content
         elif tool_call["name"] in search_tool_names and configurable.include_source_str:
-            source_str += cast(str, observation)
+            source_str_parts.append(cast(str, observation))
 
     # After processing all tool calls, decide what to do next
     if sections_list:
@@ -330,6 +330,8 @@ async def supervisor_tools(state: ReportState, config: RunnableConfig)  -> Comma
     else:
         # Default case (for search tools, etc.)
         state_update = {"messages": result}
+
+    source_str = "".join(source_str_parts)
 
     # Include source string for evaluation
     if configurable.include_source_str and source_str:
@@ -399,7 +401,7 @@ async def research_agent_tools(state: SectionState, config: RunnableConfig):
 
     result = []
     completed_section = None
-    source_str = ""
+    source_str_parts = []
     
     # Get tools based on configuration
     research_tool_list = await get_research_tools(config)
@@ -432,13 +434,15 @@ async def research_agent_tools(state: SectionState, config: RunnableConfig):
 
         # Store the source string if a search tool was called
         if tool_call["name"] in search_tool_names and configurable.include_source_str:
-            source_str += cast(str, observation)
+            source_str_parts.append(cast(str, observation))
     
     # After processing all tools, decide what to do next
     state_update = {"messages": result}
     if completed_section:
         # Write the completed section to state and return to the supervisor
         state_update["completed_sections"] = [completed_section]
+
+    source_str = "".join(source_str_parts)
     if configurable.include_source_str and source_str:
         state_update["source_str"] = source_str
 
