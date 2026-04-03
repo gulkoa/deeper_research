@@ -1,6 +1,7 @@
 """Utility functions and helpers for the Deep Research agent."""
 
 import asyncio
+import functools
 import logging
 import os
 import warnings
@@ -32,6 +33,19 @@ from tavily import AsyncTavilyClient
 from open_deep_research.configuration import Configuration, SearchAPI
 from open_deep_research.prompts import summarize_webpage_prompt
 from open_deep_research.state import ResearchComplete, Summary
+
+@functools.lru_cache(maxsize=128)
+def _get_summarization_model(model: str, max_tokens: int, api_key: str, max_retries: int):
+    """Get a cached summarization model instance to avoid repeated initialization overhead."""
+    return init_chat_model(
+        model=model,
+        max_tokens=max_tokens,
+        api_key=api_key,
+        tags=["langsmith:nostream"]
+    ).with_structured_output(Summary).with_retry(
+        stop_after_attempt=max_retries
+    )
+
 
 ##########################
 # Tavily Search Tool Utils
@@ -83,13 +97,11 @@ async def tavily_search(
     
     # Initialize summarization model with retry logic
     model_api_key = get_api_key_for_model(configurable.summarization_model, config)
-    summarization_model = init_chat_model(
+    summarization_model = _get_summarization_model(
         model=configurable.summarization_model,
         max_tokens=configurable.summarization_model_max_tokens,
         api_key=model_api_key,
-        tags=["langsmith:nostream"]
-    ).with_structured_output(Summary).with_retry(
-        stop_after_attempt=configurable.max_structured_output_retries
+        max_retries=configurable.max_structured_output_retries
     )
     
     # Step 4: Create summarization tasks (skip empty content)
