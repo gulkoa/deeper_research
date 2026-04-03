@@ -1,5 +1,6 @@
 import os
 import asyncio
+import functools
 import json
 import datetime
 import requests
@@ -41,6 +42,16 @@ from legacy.configuration import Configuration
 from legacy.state import Section
 from legacy.prompts import SUMMARIZATION_PROMPT
 
+@functools.lru_cache(maxsize=128)
+def _get_summarization_model(model: str, model_provider: str, max_retries: int, extra_kwargs_json: str):
+    """Get a cached summarization model instance to avoid repeated initialization overhead."""
+    extra_kwargs = json.loads(extra_kwargs_json)
+    return init_chat_model(
+        model=model,
+        model_provider=model_provider,
+        max_retries=max_retries,
+        **extra_kwargs
+    )
 
 def get_config_value(value):
     """
@@ -1410,11 +1421,11 @@ async def tavily_search(
         else:
             extra_kwargs = {}
 
-        summarization_model = init_chat_model(
+        summarization_model = _get_summarization_model(
             model=configurable.summarization_model,
             model_provider=configurable.summarization_model_provider,
             max_retries=configurable.max_structured_output_retries,
-            **extra_kwargs
+            extra_kwargs_json=json.dumps(extra_kwargs, sort_keys=True)
         )
         summarization_tasks = [
             noop() if not result.get("raw_content") else summarize_webpage(summarization_model, result['raw_content'][:max_char_to_include])
