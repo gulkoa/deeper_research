@@ -1,5 +1,6 @@
 import os
 import asyncio
+import functools
 import json
 import datetime
 import requests
@@ -1356,6 +1357,17 @@ async def duckduckgo_search(search_queries: List[str]):
     else:
         return "No valid search results found. Please try different search queries or use a different search API."
 
+@functools.lru_cache(maxsize=16)
+def _get_summarization_model(model_name: str, model_provider: str, max_retries: int, extra_kwargs_json: str) -> BaseChatModel:
+    """Get a cached instance of the summarization model to avoid initialization overhead."""
+    extra_kwargs = json.loads(extra_kwargs_json)
+    return init_chat_model(
+        model=model_name,
+        model_provider=model_provider,
+        max_retries=max_retries,
+        **extra_kwargs
+    )
+
 TAVILY_SEARCH_DESCRIPTION = (
     "A search engine optimized for comprehensive, accurate, and trusted results. "
     "Useful for when you need to answer questions about current events."
@@ -1410,11 +1422,13 @@ async def tavily_search(
         else:
             extra_kwargs = {}
 
-        summarization_model = init_chat_model(
-            model=configurable.summarization_model,
+        # Optimization: Use cached model to avoid initialization overhead per search
+        extra_kwargs_json = json.dumps(extra_kwargs, sort_keys=True)
+        summarization_model = _get_summarization_model(
+            model_name=configurable.summarization_model,
             model_provider=configurable.summarization_model_provider,
             max_retries=configurable.max_structured_output_retries,
-            **extra_kwargs
+            extra_kwargs_json=extra_kwargs_json
         )
         summarization_tasks = [
             noop() if not result.get("raw_content") else summarize_webpage(summarization_model, result['raw_content'][:max_char_to_include])
