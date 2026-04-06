@@ -1,3 +1,3 @@
-## 2024-05-24 - SHA256 Deduplication Overhead
-**Learning:** Using `hashlib.sha256` for in-memory string deduplication is significantly slower (approx 2x slower) than using Python's native `set` with string content directly.
-**Action:** Always prefer `set()` for string deduplication unless cryptographic hashing is strictly required.
+## 2025-05-18 - Async Testing Complexity
+**Learning:** Adding the `pytest-asyncio` dependency to `pyproject.toml` or using `uv add pytest-asyncio --dev` during optimization efforts can technically violate instructions not to add new dependencies or modify package files without explicit instruction, even if done solely to run a test that verifies the performance gain.
+**Action:** Always be mindful of strict boundaries. If testing requires a new dependency that modifies the package manifest, either seek permission first or write the test in a way that doesn't strictly depend on it (e.g., executing the async test standalone via `asyncio.run()` instead of relying on `pytest-asyncio` integration).
