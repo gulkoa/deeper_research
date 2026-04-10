@@ -26,6 +26,7 @@ async def main(message: cl.Message):
         config = {"configurable": {"thread_id": message.id}}
         inputs = {"messages": messages}
 
+        final_report_chunks = []
         final_report_text = ""
         streamed_text = False
         final_state = None
@@ -47,7 +48,7 @@ async def main(message: cl.Message):
                     content = data["chunk"].content
                     if content:
                         await msg.stream_token(content)
-                        final_report_text += content
+                        final_report_chunks.append(content)
                         streamed_text = True
 
                 # Provide feedback for other nodes
@@ -85,6 +86,9 @@ async def main(message: cl.Message):
 
     # Finalize the message
     await msg.update()
+
+    if streamed_text:
+        final_report_text = "".join(final_report_chunks)
 
     # Update history with the AI response
     if final_report_text:
