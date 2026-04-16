@@ -1207,10 +1207,8 @@ async def scrape_pages(titles: List[str], urls: List[str]) -> str:
     
     # Create an async HTTP client
     async with httpx.AsyncClient(follow_redirects=True, timeout=30.0) as client:
-        pages = []
-        
-        # Fetch each URL and convert to markdown
-        for url in urls:
+        # Helper function to fetch and convert a single URL
+        async def _scrape_page_async(url: str) -> str:
             try:
                 # Fetch the content
                 response = await client.get(url)
@@ -1222,26 +1220,30 @@ async def scrape_pages(titles: List[str], urls: List[str]) -> str:
                     content_type = response.headers.get('Content-Type', '')
                     if 'text/html' in content_type:
                         # Convert HTML to markdown
-                        markdown_content = markdownify(response.text)
-                        pages.append(markdown_content)
+                        return markdownify(response.text)
                     else:
                         # For non-HTML content, just mention the content type
-                        pages.append(f"Content type: {content_type} (not converted to markdown)")
+                        return f"Content type: {content_type} (not converted to markdown)"
                 else:
-                    pages.append(f"Error: Received status code {response.status_code}")
+                    return f"Error: Received status code {response.status_code}"
         
             except Exception as e:
                 # Handle any exceptions during fetch
-                pages.append(f"Error fetching URL: {str(e)}")
+                return f"Error fetching URL: {str(e)}"
+
+        # Fetch all URLs concurrently
+        pages = await asyncio.gather(*(_scrape_page_async(url) for url in urls))
         
         # Create formatted output
-        formatted_output = f"Search results: \n\n"
+        output_parts = ["Search results: \n\n"]
         
         for i, (title, url, page) in enumerate(zip(titles, urls, pages)):
-            formatted_output += f"\n\n--- SOURCE {i+1}: {title} ---\n"
-            formatted_output += f"URL: {url}\n\n"
-            formatted_output += f"FULL CONTENT:\n {page}"
-            formatted_output += "\n\n" + "-" * 80 + "\n"
+            output_parts.append(f"\n\n--- SOURCE {i+1}: {title} ---\n")
+            output_parts.append(f"URL: {url}\n\n")
+            output_parts.append(f"FULL CONTENT:\n {page}")
+            output_parts.append("\n\n" + "-" * 80 + "\n")
+
+        formatted_output = "".join(output_parts)
         
     return formatted_output
 
