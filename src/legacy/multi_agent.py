@@ -220,7 +220,7 @@ async def supervisor(state: ReportState, config: RunnableConfig):
     # Get system prompt
     system_prompt = SUPERVISOR_INSTRUCTIONS.format(today=get_today_str())
     if configurable.mcp_prompt:
-        system_prompt += f"\n\n{configurable.mcp_prompt}"
+        system_prompt = f"{system_prompt}\n\n{configurable.mcp_prompt}"
 
     # Invoke
     return {
@@ -245,7 +245,7 @@ async def supervisor_tools(state: ReportState, config: RunnableConfig)  -> Comma
     sections_list = []
     intro_content = None
     conclusion_content = None
-    source_str = ""
+    source_strs = []
 
     # Get tools based on configuration
     supervisor_tool_list = await get_supervisor_tools(config)
@@ -298,7 +298,7 @@ async def supervisor_tools(state: ReportState, config: RunnableConfig)  -> Comma
             else:
                 conclusion_content = observation.content
         elif tool_call["name"] in search_tool_names and configurable.include_source_str:
-            source_str += cast(str, observation)
+            source_strs.append(cast(str, observation))
 
     # After processing all tool calls, decide what to do next
     if sections_list:
@@ -332,8 +332,8 @@ async def supervisor_tools(state: ReportState, config: RunnableConfig)  -> Comma
         state_update = {"messages": result}
 
     # Include source string for evaluation
-    if configurable.include_source_str and source_str:
-        state_update["source_str"] = source_str
+    if configurable.include_source_str and source_strs:
+        state_update["source_str"] = "".join(source_strs)
 
     return Command(goto="supervisor", update=state_update)
 
@@ -368,7 +368,7 @@ async def research_agent(state: SectionState, config: RunnableConfig):
         today=get_today_str(),
     )
     if configurable.mcp_prompt:
-        system_prompt += f"\n\n{configurable.mcp_prompt}"
+        system_prompt = f"{system_prompt}\n\n{configurable.mcp_prompt}"
 
     # Ensure we have at least one user message (required by Anthropic)
     messages = state.get("messages", [])
@@ -399,7 +399,7 @@ async def research_agent_tools(state: SectionState, config: RunnableConfig):
 
     result = []
     completed_section = None
-    source_str = ""
+    source_strs = []
     
     # Get tools based on configuration
     research_tool_list = await get_research_tools(config)
@@ -432,15 +432,15 @@ async def research_agent_tools(state: SectionState, config: RunnableConfig):
 
         # Store the source string if a search tool was called
         if tool_call["name"] in search_tool_names and configurable.include_source_str:
-            source_str += cast(str, observation)
+            source_strs.append(cast(str, observation))
     
     # After processing all tools, decide what to do next
     state_update = {"messages": result}
     if completed_section:
         # Write the completed section to state and return to the supervisor
         state_update["completed_sections"] = [completed_section]
-    if configurable.include_source_str and source_str:
-        state_update["source_str"] = source_str
+    if configurable.include_source_str and source_strs:
+        state_update["source_str"] = "".join(source_strs)
 
     return state_update
 
