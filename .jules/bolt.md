@@ -1,3 +1,3 @@
-## 2024-05-24 - SHA256 Deduplication Overhead
-**Learning:** Using `hashlib.sha256` for in-memory string deduplication is significantly slower (approx 2x slower) than using Python's native `set` with string content directly.
-**Action:** Always prefer `set()` for string deduplication unless cryptographic hashing is strictly required.
+## 2024-05-14 - [O(N^2) String Concatenation and Serial Network Requests]
+**Learning:** Python's string concatenation using `+=` is highly inefficient in asynchronous code where yields break the CPython fast-path. Furthermore, network requests should never be made serially in a `for` loop if they do not depend on each other.
+**Action:** When working in Python, especially in formatting loops, always build lists of string fragments using `.append()` and combine them with `''.join()`. When scraping or fetching multiple URLs, utilize `asyncio.gather` for concurrent fetching to change network wait times from O(N) to O(1).
