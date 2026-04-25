@@ -1186,13 +1186,37 @@ async def google_search_async(search_queries: Union[str, List[str]], max_results
         if executor:
             executor.shutdown(wait=False)
 
+async def _scrape_page_async(client: httpx.AsyncClient, url: str) -> str:
+    """Helper function to fetch and process a single URL asynchronously."""
+    try:
+        # Fetch the content
+        response = await client.get(url)
+        response.raise_for_status()
+
+        # Convert HTML to markdown if successful
+        if response.status_code == 200:
+            # Handle different content types
+            content_type = response.headers.get('Content-Type', '')
+            if 'text/html' in content_type:
+                # Convert HTML to markdown
+                return markdownify(response.text)
+            else:
+                # For non-HTML content, just mention the content type
+                return f"Content type: {content_type} (not converted to markdown)"
+        else:
+            return f"Error: Received status code {response.status_code}"
+
+    except Exception as e:
+        # Handle any exceptions during fetch
+        return f"Error fetching URL: {str(e)}"
+
 async def scrape_pages(titles: List[str], urls: List[str]) -> str:
     """
     Scrapes content from a list of URLs and formats it into a readable markdown document.
     
     This function:
     1. Takes a list of page titles and URLs
-    2. Makes asynchronous HTTP requests to each URL
+    2. Makes asynchronous HTTP requests to each URL concurrently
     3. Converts HTML content to markdown
     4. Formats all content with clear source attribution
     
@@ -1207,43 +1231,23 @@ async def scrape_pages(titles: List[str], urls: List[str]) -> str:
     
     # Create an async HTTP client
     async with httpx.AsyncClient(follow_redirects=True, timeout=30.0) as client:
-        pages = []
-        
-        # Fetch each URL and convert to markdown
-        for url in urls:
-            try:
-                # Fetch the content
-                response = await client.get(url)
-                response.raise_for_status()
-                
-                # Convert HTML to markdown if successful
-                if response.status_code == 200:
-                    # Handle different content types
-                    content_type = response.headers.get('Content-Type', '')
-                    if 'text/html' in content_type:
-                        # Convert HTML to markdown
-                        markdown_content = markdownify(response.text)
-                        pages.append(markdown_content)
-                    else:
-                        # For non-HTML content, just mention the content type
-                        pages.append(f"Content type: {content_type} (not converted to markdown)")
-                else:
-                    pages.append(f"Error: Received status code {response.status_code}")
-        
-            except Exception as e:
-                # Handle any exceptions during fetch
-                pages.append(f"Error fetching URL: {str(e)}")
+        # ⚡ Bolt: Use asyncio.gather to fetch all URLs concurrently instead of sequentially
+        tasks = [_scrape_page_async(client, url) for url in urls]
+        pages = await asyncio.gather(*tasks)
         
         # Create formatted output
-        formatted_output = f"Search results: \n\n"
+        # ⚡ Bolt: Use list and "".join() for O(n) string building instead of O(n^2) += concatenation
+        output_parts = ["Search results: \n\n"]
         
         for i, (title, url, page) in enumerate(zip(titles, urls, pages)):
-            formatted_output += f"\n\n--- SOURCE {i+1}: {title} ---\n"
-            formatted_output += f"URL: {url}\n\n"
-            formatted_output += f"FULL CONTENT:\n {page}"
-            formatted_output += "\n\n" + "-" * 80 + "\n"
+            output_parts.append(
+                f"\n\n--- SOURCE {i+1}: {title} ---\n"
+                f"URL: {url}\n\n"
+                f"FULL CONTENT:\n {page}"
+                f"\n\n{'-' * 80}\n"
+            )
         
-    return formatted_output
+    return "".join(output_parts)
 
 @tool
 async def duckduckgo_search(search_queries: List[str]):
